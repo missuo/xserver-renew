@@ -16,15 +16,16 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-install-project --no-dev
 
-# Copy the script.
-COPY xserver-renew.py ./
+# Copy the script and the entrypoint.
+COPY xserver-renew.py entrypoint.sh ./
+RUN chmod +x /app/entrypoint.sh
 
 # These hold per-account cookies and debug artifacts. They are normally
 # mounted as volumes from the host so state survives across runs.
 RUN mkdir -p /app/sessions /app/debug
 
-# Cloudflare Turnstile cannot be solved in true headless mode, so the
-# script always launches Chromium with headless=False. xvfb-run provides
-# the virtual X display Chromium needs to run that way inside a container.
-CMD ["xvfb-run", "-a", "--server-args=-screen 0 1280x900x24 -ac", \
-     "python", "xserver-renew.py"]
+# Long-running entrypoint: runs the renewal once on container start,
+# then once every INTERVAL_SECONDS (default 24h). xvfb-run inside the
+# entrypoint provides the virtual X display Chromium needs to run with
+# headless=False (required for Cloudflare Turnstile).
+CMD ["/app/entrypoint.sh"]

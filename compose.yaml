@@ -1,12 +1,13 @@
-# Build the image locally (no pre-built image is published):
-#     docker compose build
+# Build and run as a long-lived container that renews on a fixed
+# interval (default: every 24 hours; runs once immediately on start).
 #
-# Run a one-shot renewal pass — recommended for cron / systemd timer:
-#     docker compose run --rm xserver-renew
+#     docker compose up -d --build
+#     docker compose logs -f          # tail the renewal output
+#     docker compose down             # stop
 #
-# Or up + down (the container exits after one renewal pass):
-#     docker compose up --build
-#     docker compose down
+# To force an extra renewal run without disturbing the schedule:
+#     docker compose exec xserver-renew \
+#         xvfb-run -a python xserver-renew.py
 
 services:
   xserver-renew:
@@ -18,5 +19,7 @@ services:
       - ./sessions:/app/sessions
       # Keep failure screenshots / HTML for debugging.
       - ./debug:/app/debug
-    # The script is one-shot; do not auto-restart on exit.
-    restart: "no"
+    restart: unless-stopped
+    # Override the default 24-hour cadence (in seconds) if needed.
+    # environment:
+    #   INTERVAL_SECONDS: 86400

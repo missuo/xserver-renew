@@ -65,20 +65,31 @@ set -a && source .env && set +a && uv run python xserver-renew.py
 
 ### Option 2: Docker (recommended for server deployment)
 
-No prebuilt image — build locally with `build .`:
+No prebuilt image — build locally with `build .`. The container runs as a long-lived service: it renews once on startup, then once every 24 hours. No host-side cron required.
 
 ```bash
-# Build the image
-docker compose build
+# Build and start in the background
+docker compose up -d --build
 
-# Run a one-shot renewal pass (fits cleanly into cron / systemd timer)
-docker compose run --rm xserver-renew
+# Tail the renewal output
+docker compose logs -f
+
+# Stop
+docker compose down
+```
+
+Override the cadence (e.g. every 12 hours) by uncommenting the `INTERVAL_SECONDS` block in `compose.yaml`.
+
+To force an extra one-off run without disturbing the schedule:
+
+```bash
+docker compose exec xserver-renew xvfb-run -a python xserver-renew.py
 ```
 
 Notes:
-- `compose.yaml` mounts `./sessions` and `./debug`, so login cookies and debug screenshots survive on the host
-- The container uses `xvfb-run` to give Chromium a virtual display, so Turnstile passes
-- Image is based on `mcr.microsoft.com/playwright/python:v1.57.0-noble` (~1.6 GB, includes Chromium)
+- `compose.yaml` mounts `./sessions` and `./debug`, so login cookies and debug artifacts survive on the host.
+- The container uses `xvfb-run` to give Chromium a virtual display, so Turnstile passes.
+- Image is based on `mcr.microsoft.com/playwright/python:v1.57.0-noble` (~1.6 GB, includes Chromium).
 - The host **does not** need a desktop, X server, or any GUI stack — everything runs inside the container. Tested on bare Debian 13 with only Docker installed.
 
 #### First-run 2FA on a headless server
@@ -87,14 +98,6 @@ On first login XServer triggers a "new environment" 2FA challenge. The script pa
 
 1. **Run once locally first**, complete the 2FA in the visible Chromium, then `scp -r sessions/ user@server:/path/to/repo/` so the server starts with valid cookies.
 2. **Disable new-environment verification** in your XServer account settings.
-
-### Scheduling
-
-The script is one-shot — it exits after a single pass. To run it periodically, drive it from cron or a systemd timer. For example, every day at 10:00 (Docker mode):
-
-```cron
-0 10 * * * cd /path/to/xserver-renew && docker compose run --rm xserver-renew >> /var/log/xserver-renew.log 2>&1
-```
 
 ## How It Works
 
