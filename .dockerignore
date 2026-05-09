@@ -1,0 +1,26 @@
+# Secrets and local state — never bake into the image.
+.env
+.env.local
+.env.*.local
+sessions/
+debug/
+
+# Python / venv junk.
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+
+# VCS and editor metadata.
+.git/
+.gitignore
+.github/
+.idea/
+.vscode/
+
+# Files irrelevant to the runtime image.
+README.md
+Dockerfile
+compose.yaml
+docker-compose.yml
+.dockerignore

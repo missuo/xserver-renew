@@ -1,0 +1,22 @@
+# Build the image locally (no pre-built image is published):
+#     docker compose build
+#
+# Run a one-shot renewal pass — recommended for cron / systemd timer:
+#     docker compose run --rm xserver-renew
+#
+# Or up + down (the container exits after one renewal pass):
+#     docker compose up --build
+#     docker compose down
+
+services:
+  xserver-renew:
+    build: .
+    image: xserver-renew:local
+    env_file: .env
+    volumes:
+      # Persist login cookies so 2FA only has to be solved once.
+      - ./sessions:/app/sessions
+      # Keep failure screenshots / HTML for debugging.
+      - ./debug:/app/debug
+    # The script is one-shot; do not auto-restart on exit.
+    restart: "no"

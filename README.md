@@ -1,131 +1,127 @@
-# XServer VPS 免费VPS自动续期脚本
+# XServer VPS Auto-Renewal
 
-自动登录 XServer VPS 并在到期前自动续期免费VPS。
+Automatically log into XServer's control panel and renew the free VPS before it expires.
 
-## ⚠️ 免责声明
+## ⚠️ Disclaimer
 
-本项目仅供学习网页自动化技术使用。使用本脚本可能违反相关网站的服务条款，包括但不限于：
-- 禁止使用自动化工具访问
-- 禁止绕过安全验证措施
+This project is for learning web automation only. Using it may violate the target site's terms of service, including but not limited to:
+- Prohibition on automated access
+- Prohibition on bypassing security checks
 
-**使用本项目的风险由用户自行承担**，包括但不限于账号被封禁、服务被终止等后果。请在使用前仔细阅读相关网站的服务条款。
+**You assume all risks** including account suspension or service termination. Read the relevant terms of service before using.
 
-## 功能
+## Features
 
-1. 自动登录 XServer 账户
-2. 检查免费VPS到期时间
-3. 在到期前1天自动续期
-4. 支持日文验证码 OCR 识别
-5. 支持 Cloudflare Turnstile 验证 (通过 YesCaptcha)
-6. 续期前后对比到期时间，确认续期成功
-7. 支持多账号
-8. Telegram 通知
+- Login with persistent cookies — the new-environment 2FA only needs to be solved manually once
+- Reads the VPS expiry date and **exits early when more than 1 day remains**, so it never burns OCR / Turnstile budget out of the renewal window
+- Solves the hiragana CAPTCHA via a community-shared, XServer-trained OCR API (free, ~2s)
+- Anthropic Claude vision as an OCR fallback (only used when the bundled OCR service is down)
+- Solves Cloudflare Turnstile via YesCaptcha
+- Auto-retries on CAPTCHA rejection — the server returns a fresh CAPTCHA + Turnstile on every failure, and the script just keeps going (up to 20 attempts)
+- Compares pre/post expiry dates to confirm the renewal actually took
+- Multi-account support
+- Telegram notifications
 
-## 系统要求
+## Requirements
 
-- Linux (推荐) / macOS / Windows
-- Python 3.10+
-- uv (推荐) 或 pip
-- 浏览器环境 (非 headless 模式运行更稳定)
+- Linux / macOS / Windows
+- Python 3.10+ — or just Docker
+- A browser GUI environment (Turnstile cannot be solved in true headless mode; the Docker image ships xvfb)
 
-## 安装
+## Configuration
 
-### 1. 安装 uv (如果未安装)
-
-```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh
-```
-
-### 2. 克隆项目并安装依赖
-
-```bash
-git clone https://github.com/donma033x/xserver-renew.git
-cd xserver-renew
-
-# 使用 uv 安装依赖
-uv sync
-
-# 安装 Playwright 浏览器
-uv run playwright install chromium
-```
-
-### 3. 配置
-
-复制 `.env.example` 为 `.env` 并填写配置：
+Copy `.env.example` to `.env` and fill it in:
 
 ```bash
 cp .env.example .env
-nano .env  # 或使用其他编辑器
 ```
 
-配置说明：
-- `XSERVER_ACCOUNT`: 账号配置，格式 `邮箱:密码`，多账号用 `&` 分隔
-- `CAPTCHA_API_URL`: 日文验证码 OCR API 地址
-- `YESCAPTCHA_KEY`: YesCaptcha API Key (必需，用于解决 Turnstile)
-- `TELEGRAM_BOT_TOKEN`: Telegram Bot Token (可选)
-- `TELEGRAM_CHAT_ID`: Telegram Chat ID (可选)
+| Variable | Required | Description |
+|---|---|---|
+| `XSERVER_ACCOUNT` | ✅ | `email:password`. Multiple accounts joined by `&`. |
+| `YESCAPTCHA_KEY` | ✅ | YesCaptcha API key, used to solve Turnstile. |
+| `CAPTCHA_API_URL` | default | Bundled OCR endpoint, defaults to the community-shared service. |
+| `ANTHROPIC_API_KEY` | optional | Used as OCR fallback. Without it, the script fails when the bundled service is unreachable. |
+| `ANTHROPIC_MODEL` | optional | Defaults to `claude-opus-4-7`. |
+| `ANTHROPIC_BASE_URL` | optional | Set when going through a proxy or reseller. |
+| `TELEGRAM_BOT_TOKEN` | optional | Telegram notifications. |
+| `TELEGRAM_CHAT_ID` | optional | Telegram chat ID. |
 
-## 使用方法
+## Install & Run
 
-### 手动运行
+### Option 1: Run directly (recommended for local testing)
 
 ```bash
-cd xserver-renew
-# 加载环境变量并运行
+# 1. Install uv (if needed)
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# 2. Install Python deps + Playwright Chromium
+uv sync
+uv run playwright install chromium
+
+# 3. Edit .env and run
 set -a && source .env && set +a && uv run python xserver-renew.py
 ```
 
-### 设置定时任务 (systemd)
+### Option 2: Docker (recommended for server deployment)
+
+No prebuilt image — build locally with `build .`:
 
 ```bash
-# 复制服务文件
-sudo cp xserver-renew.service /etc/systemd/system/
-sudo cp xserver-renew.timer /etc/systemd/system/
+# Build the image
+docker compose build
 
-# 修改 xserver-renew.service 中的路径为你的实际路径
-sudo nano /etc/systemd/system/xserver-renew.service
-
-# 重新加载 systemd
-sudo systemctl daemon-reload
-
-# 启用并启动定时器
-sudo systemctl enable xserver-renew.timer
-sudo systemctl start xserver-renew.timer
-
-# 查看状态
-systemctl status xserver-renew.timer
+# Run a one-shot renewal pass (fits cleanly into cron / systemd timer)
+docker compose run --rm xserver-renew
 ```
 
-### 常用命令
+Notes:
+- `compose.yaml` mounts `./sessions` and `./debug`, so login cookies and debug screenshots survive on the host
+- The container uses `xvfb-run` to give Chromium a virtual display, so Turnstile passes
+- Image is based on `mcr.microsoft.com/playwright/python:v1.57.0-noble` (~1.6 GB, includes Chromium)
+- The host **does not** need a desktop, X server, or any GUI stack — everything runs inside the container. Tested on bare Debian 13 with only Docker installed.
 
-```bash
-# 手动触发
-sudo systemctl start xserver-renew.service
+#### First-run 2FA on a headless server
 
-# 查看日志
-journalctl -u xserver-renew.service -f
+On first login XServer triggers a "new environment" 2FA challenge. The script pauses up to 5 minutes for you to type the code in the browser window — but on a headless server there is no window. Two ways out:
 
-# 查看下次执行时间
-systemctl list-timers xserver-renew.timer
+1. **Run once locally first**, complete the 2FA in the visible Chromium, then `scp -r sessions/ user@server:/path/to/repo/` so the server starts with valid cookies.
+2. **Disable new-environment verification** in your XServer account settings.
+
+### Scheduling
+
+The script is one-shot — it exits after a single pass. To run it periodically, drive it from cron or a systemd timer. For example, every day at 10:00 (Docker mode):
+
+```cron
+0 10 * * * cd /path/to/xserver-renew && docker compose run --rm xserver-renew >> /var/log/xserver-renew.log 2>&1
 ```
 
-## 注意事项
+## How It Works
 
-1. **XServer 免费VPS 只能在到期前1天进行续期**
-2. **必须配置 YESCAPTCHA_KEY** - Turnstile 验证需要打码平台支持
-3. 建议设置 Telegram 通知以便了解续期状态
-4. 续期成功会对比原到期时间和新到期时间确认
+1. Restore cached cookies and skip login when possible
+2. Read the current expiry date from the VPS detail page
+3. **`days_left > 1` → exit early** without touching any paid service
+4. Open the renewal page → OCR the CAPTCHA → solve Turnstile → submit
+5. On `認証コードが正しくありません`, refresh and retry with a new CAPTCHA + Turnstile
+6. Re-read the expiry date; only mark success when the new date is strictly later than the old one
+7. Push the result to Telegram
 
-## 文件说明
+## Notes
 
-- `xserver-renew.py` - 主脚本
-- `pyproject.toml` - 项目配置和依赖
-- `.env.example` - 配置文件示例
-- `sessions/` - 会话保存目录 (自动创建)
-- `debug/` - 调试截图目录 (失败时自动创建)
-- `xserver-renew.service` - systemd 服务文件
-- `xserver-renew.timer` - systemd 定时器文件
+1. **XServer's free VPS can only be renewed within 1 day of expiry.** Outside that window the renewal link doesn't appear.
+2. **`YESCAPTCHA_KEY` is required.** Turnstile cannot be solved automatically inside xvfb without a paid solver service.
+3. **First login triggers new-environment 2FA.** The script waits up to 5 minutes for manual completion, then caches cookies. Subsequent runs reuse them.
+4. **On a headless server**, either use Docker (xvfb is bundled) or install xvfb on the host and wrap with `xvfb-run`.
 
-## 许可证
+## Files
+
+- `xserver-renew.py` — main script
+- `pyproject.toml` / `uv.lock` — Python dependencies
+- `.env.example` — config template
+- `Dockerfile` / `compose.yaml` / `.dockerignore` — Docker deployment
+- `sessions/` — login cookies (created at runtime)
+- `debug/` — failure screenshots, HTML, CAPTCHA images (created at runtime)
+
+## License
 
 MIT
